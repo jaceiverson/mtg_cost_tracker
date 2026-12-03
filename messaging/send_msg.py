@@ -56,11 +56,12 @@ def send_whats_app(message: str) -> bool:
 TELEGRAM_MAX_LENGTH = 4096
 
 
-def send_telegram(message: str) -> bool:
+def send_telegram(message: str, reply_markup: dict | None = None) -> bool:
     """
     Send a message through a Telegram bot via the Bot API.
     Needs TELEGRAM_BOT_TOKEN (from @BotFather) and TELEGRAM_CHAT_ID in .env.
     Messages longer than Telegram's 4096-character limit are split on line breaks.
+    reply_markup (e.g. inline buttons) is attached to the last chunk.
     """
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
@@ -75,16 +76,15 @@ def send_telegram(message: str) -> bool:
     if current:
         chunks.append(current)
 
-    for chunk in chunks:
-        response = requests.post(
-            url,
-            json={
-                "chat_id": chat_id,
-                "text": chunk,
-                "disable_web_page_preview": True,
-            },
-            timeout=30,
-        )
+    for i, chunk in enumerate(chunks):
+        payload = {
+            "chat_id": chat_id,
+            "text": chunk,
+            "disable_web_page_preview": True,
+        }
+        if reply_markup and i == len(chunks) - 1:
+            payload["reply_markup"] = reply_markup
+        response = requests.post(url, json=payload, timeout=30)
         data = response.json()
         if not data.get("ok"):
             print(f"[red]Telegram send failed: {data.get('description')}[/red]")

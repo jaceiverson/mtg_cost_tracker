@@ -8,7 +8,7 @@ Commands
 --------
 /add <TCGplayer link or product ID>   track a product
 /remove <product ID>                  stop tracking a product
-/list                                 show tracked products
+/list                                 show tracked products, with a /remove button for each
 /check                                pull fresh prices and send the update now
 /help                                 show these commands
 """
@@ -34,7 +34,7 @@ HELP = (
     "MTG price bot\n"
     "/add <TCGplayer link or product ID> - track a product\n"
     "/remove <product ID> - stop tracking\n"
-    "/list - tracked products\n"
+    "/list - tracked products, with remove buttons\n"
     "/check - send a price update now\n"
     "/help - show these commands"
 )
@@ -80,7 +80,7 @@ def parse_product_id(text: str) -> str | None:
     Accepts a bare product ID or any TCGplayer product link, e.g.
     https://www.tcgplayer.com/product/644286/magic-...?page=1
     """
-    match = re.search(r"/product/(\d+)", text) or re.fullmatch(r"\s*(\d+)\s*", text)
+    match = re.search(r"/product/(\d+)", text) or re.match(r"\s*(\d+)\b", text)
     return match.group(1) if match else None
 
 
@@ -120,12 +120,23 @@ def cmd_remove(arg: str) -> str:
     return f"Removed {name} ({product_id})"
 
 
-def cmd_list() -> str:
+def cmd_list() -> None:
+    """
+    Sends the tracked list with a reply keyboard: one button per product. Tapping a
+    button sends "/remove <id> <name>" into the chat as your own message, so you can see
+    what it did; the bot confirms on its next run.
+    """
     products = read_in_products()
     if not products:
-        return "Not tracking anything yet. /add a TCGplayer link."
+        send_telegram("Not tracking anything yet. /add a TCGplayer link.")
+        return
     lines = [f"{pid} - {name}" for pid, name in products.items()]
-    return "Tracking:\n" + "\n".join(lines)
+    text = "Tracking:\n" + "\n".join(lines) + "\n\nTap a button below to stop tracking that product."
+    keyboard = [[{"text": f"/remove {pid} {name[:50]}"}] for pid, name in products.items()]
+    send_telegram(
+        text,
+        reply_markup={"keyboard": keyboard, "one_time_keyboard": True, "resize_keyboard": True},
+    )
 
 
 def handle(text: str) -> str | None:
@@ -135,9 +146,11 @@ def handle(text: str) -> str | None:
     if command == "/add":
         return cmd_add(arg)
     if command == "/remove":
-        return cmd_remove(arg)
+        send_telegram(cmd_remove(arg), reply_markup={"remove_keyboard": True})
+        return None
     if command == "/list":
-        return cmd_list()
+        cmd_list()
+        return None
     if command in ("/help", "/start"):
         return HELP
     if command == "/check":
