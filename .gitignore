@@ -5,3 +5,6 @@ venv
 build/
 outputs/
 .pytest_cache/
+
+# macOS Finder metadata
+.DS_Store

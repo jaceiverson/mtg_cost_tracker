@@ -6,7 +6,7 @@ from argparse import ArgumentParser
 import requests
 from rich import print
 
-from messaging.send_msg import send_whats_app
+from messaging.send_msg import send_telegram
 
 
 def section_divider() -> None:
@@ -305,7 +305,7 @@ def process_products(pull_fresh: bool) -> None:
         a. pulling the data via the API
         b. pulling the data from our output directory -- this requires a pull from today already taking place
     4. Parse the API responses and build a message for each product
-    5. Combine the messages with a header and send them via WhatsApp
+    5. Combine the messages with a header and send them via Telegram
 
     Params
     ------
@@ -339,7 +339,7 @@ def process_products(pull_fresh: bool) -> None:
         section_divider()
     # 5
     print(f"[green]Message to be sent:[/green]\n{main_msg}")
-    send_whats_app(main_msg)
+    send_telegram(main_msg)
 
 
 def main() -> None:
