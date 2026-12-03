@@ -8,7 +8,8 @@ Commands
 --------
 /add <TCGplayer link or product ID>   track a product
 /remove <product ID>                  stop tracking a product
-/list                                 show tracked products, with a /remove button for each
+/remove_<product ID>                  same, as a tappable link (the form /list shows)
+/list                                 show tracked products, each with a tappable /remove_<id>
 /check                                pull fresh prices and send the update now
 /help                                 show these commands
 """
@@ -34,7 +35,7 @@ HELP = (
     "MTG price bot\n"
     "/add <TCGplayer link or product ID> - track a product\n"
     "/remove <product ID> - stop tracking\n"
-    "/list - tracked products, with remove buttons\n"
+    "/list - tracked products (tap /remove_<id> to stop tracking)\n"
     "/check - send a price update now\n"
     "/help - show these commands"
 )
@@ -120,36 +121,32 @@ def cmd_remove(arg: str) -> str:
     return f"Removed {name} ({product_id})"
 
 
-def cmd_list() -> None:
+def cmd_list() -> str:
     """
-    Sends the tracked list with a reply keyboard: one button per product. Tapping a
-    button sends "/remove <id> <name>" into the chat as your own message, so you can see
-    what it did; the bot confirms on its next run.
+    Each product gets a "/remove_<id>" link. Telegram makes any /command in a bot's
+    message tappable, and tapping sends it, so you can tap several in a row from the
+    one list. (A space would end the command, which is why the id is joined with "_".)
     """
     products = read_in_products()
     if not products:
-        send_telegram("Not tracking anything yet. /add a TCGplayer link.")
-        return
-    lines = [f"{pid} - {name}" for pid, name in products.items()]
-    text = "Tracking:\n" + "\n".join(lines) + "\n\nTap a button below to stop tracking that product."
-    keyboard = [[{"text": f"/remove {pid} {name[:50]}"}] for pid, name in products.items()]
-    send_telegram(
-        text,
-        reply_markup={"keyboard": keyboard, "one_time_keyboard": True, "resize_keyboard": True},
-    )
+        return "Not tracking anything yet. /add a TCGplayer link."
+    lines = [f"{name}\n  /remove_{pid}" for pid, name in products.items()]
+    return "Tracking:\n" + "\n".join(lines)
 
 
 def handle(text: str) -> str | None:
     """Returns the reply for a message, or None when the reply is sent another way."""
     command, _, arg = text.strip().partition(" ")
     command = command.split("@")[0].lower()  # "/add@MyBot" in groups
+    if command.startswith("/remove_"):  # tapped from /list: "/remove_644286"
+        command, arg = "/remove", command.removeprefix("/remove_")
     if command == "/add":
         return cmd_add(arg)
     if command == "/remove":
-        send_telegram(cmd_remove(arg), reply_markup={"remove_keyboard": True})
-        return None
+        return cmd_remove(arg)
     if command == "/list":
-        cmd_list()
+        # remove_keyboard clears the reply-keyboard buttons an older /list left behind
+        send_telegram(cmd_list(), reply_markup={"remove_keyboard": True})
         return None
     if command in ("/help", "/start"):
         return HELP
