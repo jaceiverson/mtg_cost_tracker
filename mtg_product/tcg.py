@@ -47,7 +47,7 @@ def read_in_products() -> dict:
     ------
     dict: The products read from the JSON file
     """
-    with open("mtg_product/products.json", "r") as f:
+    with open("mtg_product/products.json", "r", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -69,7 +69,7 @@ def read_products_from_outputs(product_id: str, date: str) -> dict:
     if not os.path.exists(file_path):
         print(f"[red]File not found:[/red] {file_path}")
         return {}
-    with open(file_path, "r") as f:
+    with open(file_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -91,7 +91,7 @@ def read_history_from_outputs(product_id: str, date: str) -> dict:
     if not os.path.exists(file_path):
         print(f"[red]File not found:[/red] {file_path}")
         return {}
-    with open(file_path, "r") as f:
+    with open(file_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -105,7 +105,7 @@ def save_products(product_id: str, product_data: dict) -> None:
     product_data: dict: API response to save
     """
     file_path = f"outputs/{product_id}/{dt.date.today().isoformat()}.json"
-    with open(file_path, "w") as f:
+    with open(file_path, "w", encoding="utf-8") as f:
         json.dump(product_data, f)
     print(f"[green]Saved product data: {file_path}[/green]")
 
@@ -120,7 +120,7 @@ def save_history(product_id: str, product_data: dict) -> None:
     product_data: dict: historical API response to save
     """
     file_path = f"outputs/{product_id}/history/{dt.date.today().isoformat()}.json"
-    with open(file_path, "w") as f:
+    with open(file_path, "w", encoding="utf-8") as f:
         json.dump(product_data, f)
     print(f"[green]Saved product history: {file_path}[/green]")
 
@@ -264,6 +264,75 @@ def parse_historical_data(list_of_costs: list[dict]) -> list[dict]:
     return parsed_data
 
 
+CONDITION_RANK = [
+    "Near Mint",
+    "Unopened",
+    "Lightly Played",
+    "Moderately Played",
+    "Heavily Played",
+    "Damaged",
+]
+
+
+def pick_sku(skus: list[dict]) -> dict:
+    """
+    TCGplayer returns one price history per SKU (condition / printing / language).
+    Pick the one we want to track: English, best condition, non-foil when there is one.
+
+    Params
+    ------
+    skus: list[dict]: the "result" list from the history API response
+
+    Returns
+    ------
+    dict: the chosen SKU's history
+    """
+
+    def rank(sku: dict) -> tuple:
+        condition = sku.get("condition")
+        condition_rank = (
+            CONDITION_RANK.index(condition)
+            if condition in CONDITION_RANK
+            else len(CONDITION_RANK)
+        )
+        return (
+            sku.get("language") != "English",
+            condition_rank,
+            sku.get("variant") != "Normal",
+        )
+
+    return min(skus, key=rank)
+
+
+def completed_buckets(buckets: list[dict], today: dt.date | None = None) -> list[dict]:
+    """
+    History buckets are multi-day periods (3 days for range=quarter), newest first.
+    The newest one is usually still in progress: few or no sales yet and a carried-over
+    market price. Drop any bucket that hasn't finished so we compare full periods.
+
+    Params
+    ------
+    buckets: list[dict]: buckets from one SKU, newest first
+    today: date: defaults to today
+
+    Returns
+    ------
+    list[dict]: only the finished buckets, newest first
+    """
+    today = today or dt.date.today()
+    if len(buckets) < 2:
+        return buckets
+    newest = dt.date.fromisoformat(buckets[0]["bucketStartDate"])
+    previous = dt.date.fromisoformat(buckets[1]["bucketStartDate"])
+    bucket_days = (newest - previous).days or 1
+    return [
+        b
+        for b in buckets
+        if dt.date.fromisoformat(b["bucketStartDate"]) + dt.timedelta(days=bucket_days)
+        <= today
+    ]
+
+
 def build_message(todays_data: dict, historical_data: dict) -> str:
     """
     Combine both today's and historical data to build the message to be sent
@@ -285,12 +354,16 @@ def build_message(todays_data: dict, historical_data: dict) -> str:
     """
     product_name = todays_data["productName"]
     print(f"[blue]PRODUCT NAME:[/blue] {product_name}")
-    price_string = determine_change(
-        historical_data["result"][0]["buckets"], "marketPrice"
+    sku = pick_sku(historical_data["result"])
+    buckets = completed_buckets(sku["buckets"])
+    print(
+        f"[blue]SKU:[/blue] {sku.get('condition')} {sku.get('variant')} | "
+        f"comparing {buckets[0]['bucketStartDate']} vs {buckets[1]['bucketStartDate']}"
     )
-    transaction_string = determine_change(
-        historical_data["result"][0]["buckets"], "transactionCount"
-    )
+    price_string = determine_change(buckets, "marketPrice")
+    transaction_string = determine_change(buckets, "transactionCount")
+    if sku.get("variant") and sku.get("variant") != "Normal":
+        product_name = f"{product_name} ({sku['variant']})"
     product_url = build_product_url(int(todays_data["productId"]))
     return f"{product_name}\n• C: ${price_string}\n• T: {transaction_string}\n{product_url}\n\n"
 

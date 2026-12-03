@@ -87,3 +87,34 @@ def test_determine_change(inputs, expected):
 def test_get_number_of_arrows(input_value, expected):
     result = get_number_of_arrows(input_value)
     assert result == expected
+
+
+def test_pick_sku_prefers_near_mint_normal_english():
+    from mtg_product.tcg import pick_sku
+
+    skus = [
+        {"condition": "Heavily Played", "variant": "Foil", "language": "English"},
+        {"condition": "Near Mint", "variant": "Foil", "language": "English"},
+        {"condition": "Near Mint", "variant": "Normal", "language": "Japanese"},
+        {"condition": "Near Mint", "variant": "Normal", "language": "English"},
+    ]
+    assert pick_sku(skus) == skus[3]
+    # foil-only product falls back to Near Mint Foil
+    assert pick_sku(skus[:2]) == skus[1]
+
+
+def test_completed_buckets_drops_in_progress_period():
+    import datetime as dt
+
+    from mtg_product.tcg import completed_buckets
+
+    buckets = [
+        {"bucketStartDate": "2026-12-02"},
+        {"bucketStartDate": "2026-11-29"},
+        {"bucketStartDate": "2026-11-26"},
+    ]
+    result = completed_buckets(buckets, today=dt.date(2026, 12, 2))
+    assert [b["bucketStartDate"] for b in result] == ["2026-11-29", "2026-11-26"]
+    # once the period has ended it is kept
+    result = completed_buckets(buckets, today=dt.date(2026, 12, 5))
+    assert len(result) == 3

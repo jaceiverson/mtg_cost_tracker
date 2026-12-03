@@ -10,6 +10,39 @@ cd {path}/{to}/{project}/text_messages || exit 1
 venv/bin/python3 -m mtg_product.tcg -f
 ```
 
+## Telegram
+Messages go to a Telegram bot. `.env` needs:
+```
+TELEGRAM_BOT_TOKEN=...   # from @BotFather
+TELEGRAM_CHAT_ID=...     # your chat with the bot
+```
+
+### Bot commands
+`mtg_product/bot.py` reads messages sent to the bot and replies. Run it every minute
+(cron: `* * * * *`). Only your chat (`TELEGRAM_CHAT_ID`) is answered.
+
+- `/add <TCGplayer link or product ID>` (or just paste a link): track a product
+- `/remove <product ID>`: stop tracking
+- `/list`: tracked products
+- `/check`: pull fresh prices and send the update now
+- `/help`: show the commands
+
+Run the bot on one computer only: two copies would answer every message twice.
+
+## Windows
+```
+py -m venv venv
+venv\Scripts\pip install -r requirements.txt
+```
+Copy `.env` over (it isn't in git). `windows\run_daily.bat` and `windows\run_bot.bat`
+replace the shell scripts; schedule them with Task Scheduler:
+```
+schtasks /create /tn "MTG daily prices" /sc daily /st 10:05 /tr "C:\path\to\text_messages\windows\run_daily.bat"
+schtasks /create /tn "MTG bot" /sc minute /mo 1 /tr "C:\path\to\text_messages\windows\run_bot.bat"
+```
+A task that runs every minute flashes a console window. To avoid that, open the task in
+Task Scheduler and pick "Run whether user is logged on or not".
+
 ## example outputs
 ```
 ========================================
